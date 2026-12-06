@@ -14,9 +14,9 @@ All task tracking lives in **Vikunja**, a self-hosted instance running at https:
 
 ### How to connect
 
-Vikunja is available via the `vikunja` MCP server (tools prefixed `vikunja-vikunja_*`). The server is registered in Cursor's MCP config and points at the local instance using a `tk_…` API token for the `beardface` user.
+Vikunja may be available via an MCP server, but **which one depends on the harness** — see "Which Vikunja client am I using?" below for the differences that matter. The registration in Cursor's MCP config provides the `vikunja-vikunja_*` tools documented in the table below; other harnesses (e.g. Claude Code) may instead expose the newer `mcp__vikunja__*` tools, whose commands differ from that table. In either case the instance is reached with a `tk_…` API token for the `beardface` user, stored in the system keyring (see below) rather than in any repo file.
 
-### Key commands
+### Key commands (`vikunja-vikunja_*` client)
 
 | Action | MCP Tool | Example Arguments |
 |--------|----------|-------------------|
@@ -34,17 +34,44 @@ Before starting work, check Vikunja for relevant tasks. If none exist, create on
 
 Check Vikunja for current active tasks — do not rely on stale snapshots in this file.
 
-### Vikunja MCP server quirks
+### Which Vikunja client am I using?
 
-The Vikunja MCP server ([democratize-technology/vikunja-mcp](https://github.com/democratize-technology/vikunja-mcp)) has a few sharp edges around partial updates. Treat `vikunja_projects.update` and `vikunja_tasks.bulk-update` as **full replace, not partial patch**.
+Two different clients have been used against this instance, and **they do not behave the same way on partial updates**. Check which tools you actually have before trusting the quirk list below:
+
+| Tools you see | Client | Partial updates |
+|---|---|---|
+| `vikunja-vikunja_*` (e.g. `vikunja_tasks`) | [democratize-technology/vikunja-mcp](https://github.com/democratize-technology/vikunja-mcp) | **Unsafe** — see quirks below |
+| `mcp__vikunja__*` (e.g. `tasks_update`, `task_comments_create`) | newer v2-schema server | **Safe** — true PATCH, verified 2026-12-05 |
+
+If neither is registered, you can drive the REST API directly — but read the raw-API warning below first, because it has its own field-wiping bug.
+
+**Auth:** the `tk_…` API token for user `beardface` is in the system keyring, not in any repo file:
+
+```bash
+secret-tool lookup service vikunja-mcp
+```
+
+### Raw REST API: `POST /api/v1/tasks/{id}` silently clears `priority`
+
+**Verified 2026-12-05** on task #916, reproduced on a scratch task:
+
+- `POST /api/v1/tasks/{id}` with `{id, title, description}` → **`priority` is reset to `0`**.
+- `title`, `done`, and `description` survive, so this is *not* a uniform full-replace — `priority` specifically is lost.
+- Always re-send `priority` (and any other numeric field you care about) on a raw v1 update, then read the response back and confirm it.
+
+By contrast, `mcp__vikunja__tasks_update` with only `description` **preserves** `priority` — tested side by side on the same task. It also short-circuits no-op writes, returning `{"ok":true,"unchanged":true}` without touching the task. Prefer that client when it is available.
+
+### democratize-technology/vikunja-mcp quirks
+
+These apply to the `vikunja-vikunja_*` tools only. Treat `vikunja_projects.update` and `vikunja_tasks.bulk-update` as **full replace, not partial patch**.
 
 - **`vikunja_projects.update` requires `title`.** Calling `update` with only `id` + `description` (or any other subset that omits `title`) returns `Invalid Data`. Always include the existing `title` even when you don't intend to change it.
 - **`vikunja_projects.update` resets `parent_project_id` to `0` if you don't pass `parentProjectId`.** A child project will silently become a top-level project. Always pass `parentProjectId` when updating any field on a child project — fetch the current parent first if you don't already know it.
 - **`vikunja_tasks.bulk-update` wipes other fields.** Calling `bulk-update` with `field: "done"`, `value: true` clears `description` and `priority` on every targeted task. Either:
-  - Re-apply lost fields with per-task single `update` calls afterward (single `update` correctly preserves omitted fields, including `done`), or
+  - Re-apply lost fields with per-task single `update` calls afterward — but **verify the result by reading the task back**. This note used to claim single `update` "correctly preserves omitted fields"; that claim is unverified and is suspect, because this server wraps `POST /api/v1/tasks/{id}`, which is now known to clear `priority` (see above). Do not rely on it blindly.
   - Avoid `bulk-update` entirely and use parallel single `update` calls.
 
-All three are the same root cause: the server sends a partial PATCH that Vikunja treats as a full object replace, so omitted fields get cleared. Upstream tracking:
+All three are the same root cause: the server sends a partial PATCH that Vikunja treats as a full object replace, so omitted fields get cleared. The raw-API `priority` bug above is the same family. Upstream tracking:
 
 - [#44](https://github.com/democratize-technology/vikunja-mcp/issues/44) — `vikunja_projects.update` requires `title`
 - [#45](https://github.com/democratize-technology/vikunja-mcp/issues/45) — `vikunja_projects.update` resets `parent_project_id`
