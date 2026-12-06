@@ -171,3 +171,54 @@ class TestGenerateConfig:
         assert cfg.max_tokens == 16
         assert cfg.temperature == 0.5
         assert cfg.system_prompt == "Be brief."
+
+
+def _fake_completion(text: str) -> MagicMock:
+    """Minimal stand-in for an openai ChatCompletion response."""
+    resp = MagicMock()
+    resp.choices[0].message.content = text
+    return resp
+
+
+class TestOpenAICompatExtraBody:
+    """
+    extra_body passthrough — lets callers send server-specific params over the
+    OpenAI-compatible path. Needed for llama.cpp's llama-server, where thinking is
+    toggled via chat_template_kwargs.enable_thinking; the Ollama /api/chat route
+    (think=...) does not exist there. See #918.
+    """
+
+    def test_extra_body_is_forwarded_to_create(self):
+        with patch("openai.OpenAI") as mock_openai:
+            client = mock_openai.return_value
+            client.chat.completions.create.return_value = _fake_completion("42")
+            b = OpenAICompatBackend(
+                "http://127.0.0.1:8080",
+                model="qwen3.5-9b",
+                extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+            )
+            b.chat([{"role": "user", "content": "hi"}], GenerateConfig(max_tokens=16))
+        kwargs = client.chat.completions.create.call_args.kwargs
+        assert kwargs["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}
+
+    def test_extra_body_omitted_when_not_set(self):
+        with patch("openai.OpenAI") as mock_openai:
+            client = mock_openai.return_value
+            client.chat.completions.create.return_value = _fake_completion("42")
+            b = OpenAICompatBackend("http://127.0.0.1:8080", model="qwen3.5-9b")
+            b.chat([{"role": "user", "content": "hi"}], GenerateConfig(max_tokens=16))
+        kwargs = client.chat.completions.create.call_args.kwargs
+        assert "extra_body" not in kwargs
+
+    def test_make_backend_forwards_extra_body_for_http_target(self):
+        with patch("openai.OpenAI") as mock_openai:
+            client = mock_openai.return_value
+            client.chat.completions.create.return_value = _fake_completion("42")
+            b = make_backend(
+                "http://127.0.0.1:8080",
+                model="qwen3.5-9b",
+                extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+            )
+            b.chat([{"role": "user", "content": "hi"}], GenerateConfig(max_tokens=16))
+        kwargs = client.chat.completions.create.call_args.kwargs
+        assert kwargs["extra_body"] == {"chat_template_kwargs": {"enable_thinking": False}}

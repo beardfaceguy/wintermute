@@ -10,8 +10,17 @@ Backends:
 Usage:
   from eval.model import make_backend
 
-  # Self-hosted (Ollama / vLLM)
-  model = make_backend("http://192.168.8.157:11434", "mistral:7b")
+  # Self-hosted (Ollama / vLLM / llama.cpp llama-server)
+  model = make_backend("http://localhost:11434", "mistral:7b")
+
+  # llama.cpp llama-server: OpenAI-compatible, so DO NOT pass think= (that routes
+  # to Ollama's native /api/chat, which llama-server does not serve). Disable a
+  # reasoning model's think phase with extra_body instead:
+  model = make_backend(
+      "http://127.0.0.1:8080",
+      "qwen3.5-9b",
+      extra_body={"chat_template_kwargs": {"enable_thinking": False}},
+  )
 
   # OpenAI
   model = make_backend("openai:gpt-4o")
@@ -88,6 +97,7 @@ class OpenAICompatBackend(ModelBackend):
     base_url examples:
       "http://localhost:8010"          — local vLLM
       "http://192.168.1.5:11434"       — Ollama
+      "http://127.0.0.1:8080"          — llama.cpp llama-server
       "https://api.openai.com"         — OpenAI
     """
 
@@ -96,6 +106,7 @@ class OpenAICompatBackend(ModelBackend):
         base_url: str,
         model: str,
         api_key: str = "none",
+        extra_body: dict | None = None,
     ):
         try:
             from openai import OpenAI
@@ -103,6 +114,7 @@ class OpenAICompatBackend(ModelBackend):
             raise ImportError("pip install openai") from None
 
         self._model = model
+        self._extra_body = extra_body
         self._client = OpenAI(
             base_url=base_url.rstrip("/") + "/v1",
             api_key=api_key or os.environ.get("OPENAI_API_KEY", "none"),
@@ -116,12 +128,16 @@ class OpenAICompatBackend(ModelBackend):
     def chat(self, messages: list[dict], cfg: GenerateConfig) -> str:
         if cfg.system_prompt:
             messages = [{"role": "system", "content": cfg.system_prompt}] + messages
+        extra: dict = {}
+        if self._extra_body:
+            extra["extra_body"] = self._extra_body
         resp = self._client.chat.completions.create(
             model=self._model,
             messages=messages,
             max_tokens=cfg.max_tokens,
             temperature=cfg.temperature,
             top_p=cfg.top_p,
+            **extra,
         )
         content = resp.choices[0].message.content or ""
         return _THINK_RE.sub("", content).strip()
@@ -301,6 +317,7 @@ def make_backend(
     api_key: str = "",
     device: str = "auto",
     think: bool | None = None,
+    extra_body: dict | None = None,
 ) -> ModelBackend:
     """
     target shortcuts for frontier providers (format: <provider>:<model>):
@@ -317,6 +334,14 @@ def make_backend(
       native /api/chat endpoint with thinking set to this value (False disables
       the <think> phase for reasoning models — see OllamaBackend / #918). Left as
       None, http(s) targets use the OpenAI-compat /v1 path unchanged.
+
+    extra_body: extra params merged into the /v1/chat/completions request body,
+      for server-specific options the OpenAI schema has no field for. Applies to
+      plain http(s) targets only. Use this for llama.cpp's llama-server, where
+      thinking is toggled with {"chat_template_kwargs": {"enable_thinking": False}}
+      and the Ollama think= route is unavailable.
+
+    Note: base_url must NOT include a /v1 suffix — OpenAICompatBackend appends it.
     """
     if target.startswith("hf:"):
         return HFLocalBackend(target[3:], device=device)
@@ -340,4 +365,4 @@ def make_backend(
 
     if think is not None:
         return OllamaBackend(target, model=model, think=think)
-    return OpenAICompatBackend(target, model=model, api_key=api_key)
+    return OpenAICompatBackend(target, model=model, api_key=api_key, extra_body=extra_body)
