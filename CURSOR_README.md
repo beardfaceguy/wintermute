@@ -37,7 +37,17 @@ wintermute/
 │   └── docker-compose.yml    # PostgreSQL + pgvector container
 ├── config/
 │   └── shared_api_config.json # Ports, endpoints, service config
-├── model_training/titanProject/  # LLM training pipeline
+├── model_training/sft/       # Host-agnostic SFT pipeline (ADDED after this map was written)
+│   ├── config/ data/ train/ export/   # layered pipeline
+│   ├── backends/             # local + sagemaker training compute
+│   └── data_prep/alix_reviews.py      # codeJung PR JSONs -> chat JSONL
+├── model_training/titan/     # Titan (Track 2) pretraining — PARTLY ON PR #4 ONLY
+│   ├── prepare_data.py, pretrain.py, generate.py, vram_probe.py   # on main
+│   └── sagemaker/ ec2/ pretrain_lucidrains.py recall_*.py …       # open PR #4, NOT on main
+├── serving/                  # Host-agnostic serving (ADDED after this map was written)
+│   └── vllm / sagemaker / ollama backends + adapter export
+├── eval/                     # Benchmark harness (Ollama native backend, MATH/GSM8K extractors)
+├── model_training/titanProject/  # LLM training pipeline (REFERENCE ONLY — superseded by titan/)
 │   ├── train.py             # Unified pretraining loop: single-GPU, multi-GPU DDP, CPU/MPS
 │   ├── finetune_sft.py      # SFT fine-tuning loop
 │   ├── model.py             # Model factory (GPTLM, TitansLM, HFGPT2LM)
@@ -75,9 +85,20 @@ wintermute/
 └── requirements.txt          # Python dependencies
 ```
 
-## Current Status (2026-05-01)
+## Current Status
 
-### COMPLETED
+> **⚠️ The status lists below are a historical snapshot frozen at 2026-05-01 and use legacy Linear `CLA-*` IDs. The project moved to Vikunja; those IDs no longer resolve to anything you can open.**
+>
+> **For current state, read Vikunja task #916 — "🔴 SESSION HANDOFF" in project #16 (Wintermute).** It is the maintained source of truth. See [`AGENTS.md`](AGENTS.md) for how to connect.
+>
+> Headline facts as of **2026-12-05**, which the snapshot below does not reflect:
+>
+> - **The project is dormant.** Last commit on `main` is `ab64f8a` (2026-07-05); working tree clean.
+> - **All Track 2 (Titan) work is unmerged** on open [PR #4](https://github.com/beardfaceguy/wintermute/pull/4) (`feat/titan-sagemaker-training`) — 14 commits, ~2,587 lines, 21 files. Last activity on that branch: `66ff604`, 2026-09-01, result unrecorded. Deciding its fate is the first step in the handoff.
+> - **Two whole workstreams post-date this snapshot** and are absent from it: a host-agnostic SFT pipeline (`model_training/sft/`) and a serving layer (`serving/`, with vLLM / SageMaker / Ollama backends), both on `main`.
+> - **The Titan memory bet weakened.** Commit `df56e48` records that the small MAC learns synthetic key→value recall but fails every natural-text needle-in-filler variant, and recommends pivoting the product path to external memory (Vikunja project #182). Titan is now a research bet, not the expected route.
+
+### COMPLETED (as of 2026-05-01)
 - **mcp-memory** (CLA-137): FastMCP server with semantic search, trust scoring, zone management
 - **mcp-postgres** (CLA-138): Read-only SQL access with safety guards
 - **Agent Runner** (agents/runner.py): OpenAI function-calling bridge to MCP servers
@@ -99,13 +120,19 @@ wintermute/
 - **Multi-GPU DDP Training** (2026-04-22): DDP support validated on g5.12xlarge (4x A10G). 32k tok/s throughput, perfect weight sync across ranks. Ready for 1B+ scale-up.
 - **Automated Test Suite**: pytest framework with 477 tests (267 root/talkingHead + 210 titanProject) covering data pipeline, model construction, training utilities, checkpointing, DDP, SFT format parsing, MCP servers, agents, resource lifecycle, and memory operations.
 
-### NEXT UP (in priority order)
-1. **Domain-Specific SFT Forks**: Fine-tune specialized models using HF 7B base + QLoRA (pentest, code review, tool fluency). See CLA-245, CLA-248, CLA-177.
-2. **Jung/Adler auditors**: Secondary analysis passes for pattern drift and motivational consistency
+### NEXT UP — superseded, do not plan from this
 
-### Linear Project
-- **Project**: "Wintermute Platform" on Linear (Clawcorp workspace)
-- **Program Tracker**: CLA-136 — [Program] Wintermute Core MCP Infrastructure
+This list is from 2026-05-01 and was overtaken by the SFT/serving and Titan work. It is kept only as a record of what was expected then:
+
+1. ~~**Domain-Specific SFT Forks**: HF 7B base + QLoRA (pentest, code review, tool fluency). See CLA-245, CLA-248, CLA-177.~~ — the generic SFT pipeline that would do this was since built (`model_training/sft/`); the surviving concrete instance is Vikunja #868 (Qwen code-review SFT), still open.
+2. ~~**Jung/Adler auditors**~~ — no activity; not currently tracked as a priority.
+
+**Read Vikunja #916 for the real queue.** As of 2026-12-05 the Wintermute tree has 42 open tasks across 14 sub-projects.
+
+### Tracker
+
+- **Vikunja** at https://vikunja.wint3rmute.com — project **#16 "Wintermute"** (parent), with **#55 "Wintermute Platform"**, **#176 "LLM SFT and Serving Pipeline"**, **#177 "Titan Memory Model (Track 2)"**, **#182 "Agent Memory"** and others beneath it.
+- **Legacy**: this project was previously tracked in Linear (`CLA-*` IDs, "Wintermute Platform" in the Clawcorp workspace). Those IDs appear throughout the snapshot above and in `.cursor/docs/` but are **dead references** — do not try to look them up.
 
 ## Prerequisites
 
@@ -137,7 +164,7 @@ export VLLM_HOST=<public_ip_from_output>
 
 1. Read `.cursor/docs/Wintermute_Master_Spec.md` for the full architecture vision
 2. Read `.cursor/docs/IMPLEMENTATION_MCP_CORE.md` for what was already built and how
-3. Check Linear issues (CLA-136 through CLA-142) for current task status
+3. Check **Vikunja** for current task status — start at task #916 (session handoff) in project #16. The old instruction here was to check Linear issues CLA-136–CLA-142; Linear is no longer used and those IDs are dead.
 4. The old REST API files in `mcp_memory/app/main.py` and `mcp_memory/app/api/` are **superseded** — use `mcp_memory/server.py` instead
 5. The MCP servers are registered in `.cursor/mcp.json` — both `wintermute-memory` and `wintermute-postgres` should appear in Cursor's MCP panel
 6. Table creation is deferred (lazy `_ensure_tables()`) — the DB must be running before invoking tools, not before importing
