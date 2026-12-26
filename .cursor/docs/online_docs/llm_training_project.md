@@ -66,7 +66,8 @@
 2. Prioritize dataset acquisition tasks.
 3. Walk through each TODO item with concrete actions and owners.
 
-### Future Integration (HRM sidecar idea)
+### Future Integration (HRM sidecar idea) — CLOSED
+- **Status (2026-12-26): dropped.** HRM only solves the narrow puzzle types it was trained on, and an independent ARC Prize re-test found its gains come from the outer refinement loop, not the hierarchy. For known-rule problems (Sudoku, scheduling, logic) an LLM calling an exact solver such as OR-Tools or Z3 beats it. Kept below for the record.
 - Idea: keep first LLM simple (GPT-style on `bpe_32k`), and later add Hierarchical Reasoning Model (HRM) as an external reasoning service for structured tasks (grids/puzzles/pathfinding).
 - Deployment split: run HRM on the Windows gaming PC with 8 GB NVIDIA GPU (PyTorch + CUDA/FlashAttention); keep the LLM on the Mac (MLX/Metal).
 - Interaction model: expose HRM via a small API/tool; LLM delegates structured problems (JSON schema) to HRM, consumes returned solutions.

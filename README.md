@@ -28,7 +28,7 @@ Separately, **Blade Runner** sketches **oversight and last-resort control** so a
 
 The codebase anchors on a **FastAPI / vLLM** backend, **`talkingHead`** web UI, **MCP** servers (**mcp-memory**, **mcp-postgres**, etc.), an **AgentRunner** for tool-using loops, a **Freud-side** auditing direction, and **`model_training/titanProject/`** (**Titan**, pretraining, SFT, and related harnesses). Exact layout and status change often.
 
-**Labs:** The same checkout is deliberately used as a **sandbox for new AI mechanics**, not only the Wintermute-shaped spine above. Recent threads include **HRMs** (hierarchical reasoning models), **DAGs** (directed acyclic graphs) structuring plans and pipelines, and Titan-scale **training-from-scratch and fine-tuning** experiments beside the MCP stack. Some of that lands as exploratory code paths or notebooks with shorter half-lives—treat unclear corners as prototypes unless a doc ties them back to shipped behavior.
+**Labs:** The same checkout is deliberately used as a **sandbox for new AI mechanics**, not only the Wintermute-shaped spine above. Recent threads include **DAGs** (directed acyclic graphs) structuring plans and pipelines, and Titan-scale **training-from-scratch and fine-tuning** experiments beside the MCP stack. Some of that lands as exploratory code paths or notebooks with shorter half-lives—treat unclear corners as prototypes unless a doc ties them back to shipped behavior.
 
 ## Documentation
 
