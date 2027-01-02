@@ -1,9 +1,10 @@
 import json
 import random
+from itertools import pairwise
 from pathlib import Path
 
 import pytest
-from mabud.behavior import Behavior, Mode, View
+from mabud.behavior import REST, Behavior, Mode, View
 from mabud.protocol import Motor
 
 
@@ -119,3 +120,87 @@ def test_home_assistant_lost_while_speaking_ends_the_activity():
     behavior.handle("lva_status", {"status": "disconnected"}, 2.0)
     behavior.handle("lva_status", {"status": "connected"}, 4.0)
     assert behavior.mode(4.0) is Mode.IDLE
+
+
+def gesture(behavior, effect, now, state=True, object_id="mabu_gesture"):
+    behavior.handle(
+        "light_command", {"object_id": object_id, "state": state, "effect": effect}, now
+    )
+
+
+def sample(behavior, motor, start, seconds):
+    return [behavior.pose(start + i / 25)[motor] for i in range(round(seconds * 25))]
+
+
+def test_idle_blinks_and_looks_around():
+    behavior = ready()
+    poses = [behavior.pose(i / 25) for i in range(1500)]
+    lids = [pose[Motor.LID_LEFT] for pose in poses]
+    eyes = [pose[Motor.EYES_TURN] for pose in poses]
+    blinks = sum(a == 0 and b == 1 for a, b in pairwise(lids))
+    assert 9 <= blinks <= 20  # one minute
+    assert len(set(eyes)) >= 10 and all(abs(e) <= 0.4 for e in eyes)
+
+
+def test_sleeps_after_five_minutes_and_wakes():
+    behavior = ready()
+    assert behavior.mode(299) is Mode.IDLE
+    assert behavior.mode(301) is Mode.ASLEEP
+    assert behavior.pose(301) == REST and behavior.view(301).dark
+    behavior.handle("tts_speaking", {}, 400)  # an announcement
+    assert behavior.mode(400) is Mode.SPEAKING
+    behavior.handle("idle", {}, 410)
+    assert behavior.mode(700) is Mode.IDLE and behavior.mode(711) is Mode.ASLEEP
+
+
+@pytest.mark.parametrize(
+    "effect, motor", [("Nod", Motor.NECK_LIFT), ("Shake head", Motor.NECK_TURN)]
+)
+def test_gesture_plays_once_per_request(effect, motor):
+    behavior = ready()
+    for start in (1.0, 5.0):
+        gesture(behavior, effect, start)
+        values = sample(behavior, motor, start, 3)
+        assert max(values) == 0.5 and min(values) == -0.5 and values[-1] == 0
+
+
+def test_sleep_and_wake_on_request():
+    behavior = ready()
+    gesture(behavior, "Sleep", 1.0)
+    assert behavior.mode(1.0) is Mode.ASLEEP
+    gesture(behavior, "Sleep", 2.0, state=False)
+    assert behavior.mode(2.0) is Mode.IDLE
+
+
+def test_conversation_wins_over_gestures():
+    behavior = ready()
+    gesture(behavior, "Nod", 1.0)
+    behavior.handle("listening", {}, 1.1)
+    gesture(behavior, "Shake head", 1.2)
+    assert set(sample(behavior, Motor.NECK_LIFT, 1.2, 2)) == {0.5}
+    assert set(sample(behavior, Motor.NECK_TURN, 1.2, 2)) == {0}
+
+
+def test_other_lights_are_ignored():
+    behavior = ready()
+    gesture(behavior, "Sleep", 1.0, object_id="leds")
+    assert behavior.mode(1.0) is Mode.IDLE
+
+
+@pytest.mark.parametrize("event", ["wake_word_detected", "pipeline_error"])
+def test_activity_wakes_and_a_late_idle_event_does_not(event):
+    behavior = ready()
+    behavior.handle("idle", {}, 400)
+    assert behavior.mode(400) is Mode.ASLEEP
+    behavior.handle(event, {}, 401)
+    behavior.handle("idle", {}, 410)
+    assert behavior.mode(410) is Mode.IDLE
+
+
+def test_nod_wakes_mabu_but_not_while_muted():
+    behavior = ready()
+    gesture(behavior, "Nod", 400)
+    assert behavior.mode(400) is Mode.IDLE and behavior.pose(400)[Motor.NECK_LIFT] == 0.5
+    behavior.handle("muted", {"muted": True}, 410)
+    gesture(behavior, "Nod", 411)
+    assert behavior.pose(411)[Motor.NECK_LIFT] == 0
