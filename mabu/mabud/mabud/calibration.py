@@ -40,10 +40,6 @@ class Calibration:
         span = cal.maximum - cal.neutral if value > 0 else cal.neutral - cal.minimum
         return cal.neutral + value * span
 
-    def clamp(self, motor: Motor, units: float) -> float:
-        cal = self.motors[motor]
-        return max(cal.minimum, min(cal.maximum, units))
-
 
 # Estimates until the real robot is calibrated. The limits are narrow on purpose.
 _INVERTED = {Motor.EYES_LIFT, Motor.NECK_TURN, Motor.NECK_TILT}

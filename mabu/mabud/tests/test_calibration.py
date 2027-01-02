@@ -9,7 +9,6 @@ def test_default_limits_are_narrow():
     assert cal.to_units(Motor.NECK_TURN, 1) == 30  # inverted
     assert cal.to_units(Motor.NECK_LIFT, 0) == 50
     assert cal.to_units(Motor.NECK_LIFT, 9) == 70  # cannot pass the limit
-    assert cal.clamp(Motor.NECK_LIFT, 95) == 70
 
 
 def test_file_overrides_only_what_it_names(tmp_path):

@@ -34,6 +34,7 @@ MAX_RECOVERIES = 3
 RECOVERY_COUNT_RESET_S = 60.0
 FAULT_CLEAR_S = 1.0
 FAULT_TEXT = "Head motors stopped responding"
+BLOCKED_TEXT = "Head is blocked, restart needed"
 
 log = logging.getLogger(__name__)
 
@@ -97,6 +98,8 @@ class MotorDriver:
 
     @property
     def fault(self) -> str | None:
+        if self._fault is None and math.inf in self._held_until.values():
+            return BLOCKED_TEXT
         return self._fault
 
     def set_pose(self, pose: Pose) -> None:
@@ -136,7 +139,7 @@ class MotorDriver:
             self._wake(now)
             return
         if elapsed > MAX_STEP_S:
-            self._restart_fault_timers(now)
+            self._skip_in_fault_timers(elapsed - MAX_STEP_S)
         if self._check_faults(now):
             self._move(min(elapsed, MAX_STEP_S))
 
@@ -167,8 +170,10 @@ class MotorDriver:
         # Without a report nothing tells us where the head is, so start at neutral. The
         # board then makes this one move at its own speed.
         for motor in Motor:
-            start = self._position[motor] if self._position else self._cal.motors[motor].neutral
-            self._command[motor] = self._cal.clamp(motor, start)
+            # A start outside the limits is not clamped, because that would be a jump.
+            # Targets are inside the limits, so the head returns at limited speed.
+            neutral = self._cal.motors[motor].neutral
+            self._command[motor] = self._position[motor] if self._position else neutral
         self._position = self._position or dict(self._command)
         self._state = State.READY
         self._ready_at = now
@@ -181,17 +186,31 @@ class MotorDriver:
         self._frame_at = now
         self._far_since.clear()
 
+    def _skip_in_fault_timers(self, seconds: float) -> None:
+        """Do not count time in which the program was paused.
+
+        Restarting the timers instead would hide every fault if short delays repeat.
+        """
+        self._frame_at += seconds
+        self._report_at += seconds
+        for motor in self._far_since:
+            self._far_since[motor] += seconds
+
     def _check_faults(self, now: float) -> bool:
         """Return False if the board is lost."""
         if now - self._frame_at > SILENCE_S:
             self._lose(now, "no data from the motor board")
             return False
         for motor in Motor:
+            far = abs(self._command[motor] - self._position[motor]) > FAR_UNITS
             if motor in self._held_until:
                 if now >= self._held_until[motor]:
-                    self._release(motor)
+                    del self._held_until[motor]
+                    self._command_reported_position(motor)
+                elif far:  # someone moves the head, so follow the hand
+                    self._command_reported_position(motor)
                 continue
-            if abs(self._command[motor] - self._position[motor]) <= FAR_UNITS:
+            if not far:
                 self._far_since.pop(motor, None)
             elif now - self._far_since.setdefault(motor, now) >= FAR_S:
                 if now - self._report_at > FAR_S:
@@ -219,13 +238,9 @@ class MotorDriver:
             "it stays relaxed until restart" if permanent else f"retry in {HOLD_S:.0f} s",
         )
 
-    def _release(self, motor: Motor) -> None:
-        del self._held_until[motor]
-        self._command_reported_position(motor)  # the head may have moved since the hold
-
     def _command_reported_position(self, motor: Motor) -> None:
         self._far_since.pop(motor, None)
-        self._command[motor] = self._cal.clamp(motor, self._position[motor])
+        self._command[motor] = self._position[motor]
 
     def _lose(self, now: float, reason: str) -> None:
         self._close_port()

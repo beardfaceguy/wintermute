@@ -130,7 +130,7 @@ Frame: `FA 00 <length> <payload> <s2> <s1>`. The checksum is Fletcher-8 modulo 2
 - Produces:
   - `@dataclass(frozen=True) MotorCal(minimum: float, maximum: float, neutral: float, inverted: bool, speed: float)`. Speed is in units per second.
   - `class CalibrationError(ValueError)`
-  - `class Calibration` with `motors: dict[Motor, MotorCal]`, `to_units(motor: Motor, value: float) -> float`, `clamp(motor: Motor, units: float) -> float`
+  - `class Calibration` with `motors: dict[Motor, MotorCal]`, `to_units(motor: Motor, value: float) -> float`
   - `default_calibration() -> Calibration`, `load_calibration(path: Path) -> Calibration`
 
 A pose value runs from -1 to +1. Zero is neutral, and the ends are the calibrated limits. A pose therefore cannot name a position outside the limits. The meaning of +1 is fixed: lids closed, eyes right, eyes up, head up, head turned right, head tilted right. `inverted` means that +1 is at `minimum`.
@@ -146,7 +146,6 @@ def test_default_limits_are_narrow():
     assert cal.to_units(Motor.NECK_TURN, 1) == 30      # inverted
     assert cal.to_units(Motor.NECK_LIFT, 0) == 50
     assert cal.to_units(Motor.NECK_LIFT, 9) == 70      # cannot pass the limit
-    assert cal.clamp(Motor.NECK_LIFT, 95) == 70
 
 def test_file_overrides_only_what_it_names(tmp_path):
     path = tmp_path / "c.toml"
@@ -271,7 +270,7 @@ def test_drops_bad_checksum():
 
 Rules:
 - The first `tick` opens the port. Power-on frames go out at 0, 0.2, 0.4, 0.6 and 0.8 s. `READY` starts 1 s after the last one.
-- Motion starts at the reported position if the board sent one. Otherwise it starts at neutral, because nothing reports where the head is. The board then makes that one move at its own speed.
+- Motion starts at the reported position if the board sent one, even outside the limits. Otherwise it starts at neutral, because nothing reports where the head is. The board then makes that one move at its own speed.
 - In `READY`, each tick moves the command toward the target by at most `speed * dt`. `dt` never exceeds 0.1 s.
 - The driver sends all seven values in one frame. It sends when a motor changed by 1.0 unit or more since the last frame, or reached its target with an unsent change. The first `READY` tick always sends.
 - `set_pose` may name only some motors. The others keep their target. It raises `ValueError` for a value that is not finite.
@@ -362,9 +361,9 @@ def test_rejects_values_that_are_not_numbers():
 - Produces: `open_serial(path: str) -> Port`, and the property `MotorDriver.held: frozenset[Motor]`
 
 Rules, in `READY`:
-- Each tick reads the port before it checks for faults. If more than 0.1 s passed since the last tick, restart the fault timers, because the program itself was paused.
+- Each tick reads the port before it checks for faults. If more than 0.1 s passed since the last tick, leave the excess out of the fault timers, because the program itself was paused.
 - A motor is *far* when the command and its last known position differ by more than 8 units. Before the first report, the first command counts as the known position.
-- **Held motor:** if a motor is far for 1 s and a position report arrived within the last second, command its reported position (clamped). Ignore its target for 10 s, then try again. Sixty seconds without a new hold clears the count. A third hold before that is permanent until restart.
+- **Held motor:** if a motor is far for 1 s and a position report arrived within the last second, command its reported position, and follow the head if someone moves it. Ignore its target for 10 s, then try again. Sixty seconds without a new hold clears the count. A third hold before that is permanent until restart, and `fault` is then `"Head is blocked, restart needed"`.
 - **Lost board:** if a motor is far for 1 s without a position report in the last second, or no valid frame arrives for 3 s, or the port raises `OSError`, close the port and enter `LOST`. Send nothing. Set `fault` to `"Head motors stopped responding"`.
 - From `LOST`, reopen and repeat the full wake after 10 s. After three failed recoveries, enter `FAILED` and stop trying. Sixty seconds in `READY` clears the count. `fault` clears after 1 s in `READY` without a new fault.
 - An `OSError` from the first open follows the same path.
@@ -634,8 +633,8 @@ Rules:
 - **Eye movement:** in `IDLE`, every 2 to 5 s choose a random `EYES_TURN` within ±0.4 and `EYES_LIFT` within ±0.2.
 - **Sleep:** after 300 s in `IDLE`, the mode is `ASLEEP`. The pose is `REST`, the status is `Asleep` and `dark` is true. `wake_word_detected`, `listening`, `thinking`, `tts_speaking` and `pipeline_error` wake Mabu. The 300 s start again when that activity ends. An `idle` event alone does not wake it.
 - **Gestures** arrive as `light_command` with `object_id` `mabu_gesture`. They run only from `IDLE` or `ASLEEP`, and a request with `state: true` starts one gesture. The same events cancel a gesture.
-  - `Nod`: `NECK_LIFT` 0.5, -0.5, 0.5, -0.5, for 0.4 s each
-  - `Shake head`: `NECK_TURN` 0.5, -0.5, 0.5, -0.5, for 0.4 s each
+  - `Nod`: `NECK_LIFT` 0.5, -0.5, 0.5, -0.5, for 0.7 s each
+  - `Shake head`: `NECK_TURN` 0.5, -0.5, 0.5, -0.5, for 0.7 s each
   - `Sleep`: `ASLEEP` at once. `Ready`, or `state: false`: wake.
 
 - [ ] **Step 1: Write the failing tests**

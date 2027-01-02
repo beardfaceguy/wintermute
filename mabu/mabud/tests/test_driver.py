@@ -1,6 +1,8 @@
+import random
 from itertools import pairwise
 
 import pytest
+from mabud.behavior import Behavior
 from mabud.calibration import default_calibration
 from mabud.driver import MotorDriver, State
 from mabud.protocol import Motor
@@ -151,3 +153,72 @@ def test_still_head_is_not_a_fault():
     rig = Rig()
     rig.run(300)
     assert rig.driver.state is State.READY and rig.board.opens == 1
+
+
+def test_repeated_short_delays_do_not_hide_a_held_motor():
+    rig = Rig()
+    rig.run(3)
+    rig.board.stuck = {Motor.NECK_TURN}
+    rig.driver.set_pose({Motor.NECK_TURN: 1})
+    for _ in range(5):
+        rig.run(0.8)
+        rig.now += 0.1  # one late tick in each second
+    assert rig.driver.held == {Motor.NECK_TURN}
+
+
+def test_repeated_short_delays_do_not_hide_a_silent_board():
+    rig = Rig()
+    rig.run(3)
+    rig.board.mute = True
+    rig.run(6, step=0.12)
+    assert rig.driver.state is State.LOST
+
+
+def test_head_outside_the_limits_returns_at_limited_speed():
+    rig = Rig(SimBoard({**dict.fromkeys(Motor, 50.0), Motor.NECK_TURN: 90.0}))
+    rig.board.report_on_wake = True
+    rig.run(5)
+    wire = [move[Motor.NECK_TURN] for move in rig.board.moves]
+    assert wire[0] == pytest.approx(230, abs=4) and wire[-1] == 128
+    assert max(a - b for a, b in pairwise(wire)) <= 9
+
+
+def test_held_motor_follows_the_hand_even_past_the_limits():
+    rig = Rig()
+    rig.run(3)
+    rig.board.stuck = {Motor.NECK_TURN}
+    rig.driver.set_pose({Motor.NECK_TURN: 1})
+    rig.run(3)
+    rig.board.positions[Motor.NECK_TURN] = 90.0  # the person turns the head
+    rig.run(1)
+    assert rig.driver.held == {Motor.NECK_TURN}
+    assert rig.board.moves[-1][Motor.NECK_TURN] == pytest.approx(230, abs=1)
+
+
+def test_permanent_hold_is_reported():
+    rig = Rig()
+    rig.run(3)
+    rig.board.stuck = {Motor.NECK_TURN}
+    rig.driver.set_pose({Motor.NECK_TURN: 1})
+    rig.run(5)
+    assert rig.driver.fault is None
+    rig.run(40)
+    assert rig.driver.fault == "Head is blocked, restart needed"
+
+
+@pytest.mark.parametrize(
+    "effect, motor", [("Nod", Motor.NECK_LIFT), ("Shake head", Motor.NECK_TURN)]
+)
+def test_gesture_swings_the_head_to_both_sides(effect, motor):
+    rig = Rig()
+    rig.run(3)
+    behavior = Behavior(rig.now, random.Random(1))
+    behavior.handle("snapshot", {"muted": False, "ha_connected": True}, rig.now)
+    request = {"object_id": "mabu_gesture", "state": True, "effect": effect}
+    behavior.handle("light_command", request, rig.now)
+    positions = []
+    for _ in range(100):
+        rig.driver.set_pose(behavior.pose(rig.now))
+        rig.run(0.04)
+        positions.append(rig.board.positions[motor])
+    assert max(positions) > 58 and min(positions) < 42

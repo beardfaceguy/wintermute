@@ -44,5 +44,12 @@ inverted = true   # +1 turns the head right
 speed = 30        # units per second
 ```
 
-A mistake in this file stops the start, and the message names the mistake.
+A mistake in the calibration file stops the start, and the message names the mistake.
+
+## Faults
+
+- If something blocks a motor, `mabud` relaxes it and tries again after 10 s. After three
+  blocks close together it stays relaxed, and the status text asks for a restart.
+- If the motor board stops answering, `mabud` stops sending and tries to recover three times.
+
 Unplugging Mabu is the emergency stop.

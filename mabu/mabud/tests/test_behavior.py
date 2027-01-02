@@ -72,7 +72,7 @@ def test_client_lost_while_speaking():
 
 def test_short_home_assistant_reconnect_is_hidden():
     behavior = ready()
-    behavior.handle("lva_status", {"status": "disconnected"}, 1.0)
+    behavior.handle("disconnected", {}, 1.0)
     assert behavior.mode(9.0) is Mode.IDLE
     assert behavior.view(11.1).status == "Home Assistant is not connected"
     behavior.handle("zeroconf", {"status": "connected"}, 12.0)
@@ -107,17 +107,10 @@ def test_odd_events_are_ignored():
     assert behavior.mode(1.0) is Mode.IDLE
 
 
-def test_one_of_several_connections_dropping_is_not_a_problem():
-    """Voice client 2.2.1 sends `disconnected` even if Home Assistant is still connected."""
-    behavior = ready()
-    behavior.handle("disconnected", {}, 1.0)
-    assert behavior.mode(20.0) is Mode.IDLE
-
-
 def test_home_assistant_lost_while_speaking_ends_the_activity():
     behavior = ready()
     behavior.handle("tts_speaking", {}, 1.0)
-    behavior.handle("lva_status", {"status": "disconnected"}, 2.0)
+    behavior.handle("disconnected", {}, 2.0)
     behavior.handle("lva_status", {"status": "connected"}, 4.0)
     assert behavior.mode(4.0) is Mode.IDLE
 

@@ -30,7 +30,7 @@ GESTURE_LIGHT = "mabu_gesture"
 GESTURES = ("Ready", "Nod", "Shake head", "Sleep")
 GESTURE_MOTORS = {"Nod": Motor.NECK_LIFT, "Shake head": Motor.NECK_TURN}
 GESTURE_STEPS = (0.5, -0.5, 0.5, -0.5)
-GESTURE_STEP_S = 0.4
+GESTURE_STEP_S = 0.7  # the neck needs 0.67 s from side to side at 30 units per second
 
 
 class Mode(Enum):
@@ -140,12 +140,10 @@ class Behavior:
         elif event == "light_command" and data.get("object_id") == GESTURE_LIGHT:
             self._request_gesture(data.get("state"), data.get("effect"), now)
         elif event in ("zeroconf", "lva_status"):
-            # `disconnected` is not used here: the client also sends it when one of several
-            # connections drops. lva_status reports the loss of the last one.
             if data.get("status") == "connected":
                 self._set_ha_connected(True, now)
-            elif data.get("status") == "disconnected":
-                self._set_ha_connected(False, now)
+        elif event == "disconnected":  # the last connection to Home Assistant dropped
+            self._set_ha_connected(False, now)
         elif event == "stt_text" and isinstance(data.get("text"), str):
             self._heard = data["text"]
         elif event == "tts_text" and isinstance(data.get("text"), str):
