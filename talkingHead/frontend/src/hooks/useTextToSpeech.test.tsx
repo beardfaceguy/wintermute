@@ -21,7 +21,8 @@ beforeEach(() => {
   lastAudio = null;
   vi.stubGlobal(
     "Audio",
-    vi.fn(() => {
+    // The hook calls `new Audio()`, and an arrow function cannot be a constructor.
+    vi.fn(function () {
       lastAudio = new MockAudio();
       return lastAudio;
     }),
