@@ -1,0 +1,9 @@
+{"t": 0.0, "event": "snapshot", "data": {"muted": false, "ha_connected": true, "lva_status": "connected"}}
+{"t": 2.0, "event": "wake_word_detected", "data": {"wake_word_id": "okay_nabu", "slot": 0, "score": 0.98}}
+{"t": 2.5, "event": "listening"}
+{"t": 5.0, "event": "stt_text", "data": {"text": "turn on the lamp"}}
+{"t": 5.1, "event": "thinking"}
+{"t": 7.0, "event": "tts_text", "data": {"text": "The lamp is on."}}
+{"t": 7.1, "event": "tts_speaking"}
+{"t": 10.0, "event": "tts_finished"}
+{"t": 10.1, "event": "idle"}
