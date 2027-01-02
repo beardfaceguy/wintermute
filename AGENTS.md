@@ -41,7 +41,7 @@ Two different clients have been used against this instance, and **they do not be
 | Tools you see | Client | Partial updates |
 |---|---|---|
 | `vikunja-vikunja_*` (e.g. `vikunja_tasks`) | [democratize-technology/vikunja-mcp](https://github.com/democratize-technology/vikunja-mcp) | **Unsafe** — see quirks below |
-| `mcp__vikunja__*` (e.g. `tasks_update`, `task_comments_create`) | newer v2-schema server | **Safe** — true PATCH, verified 2026-12-05 |
+| `mcp__vikunja__*` (e.g. `tasks_update`, `task_comments_add`) | newer server | **Unsafe for some fields** — see below (a `percentDone`-only update wiped `description` and `priority`, 2026-12-24) |
 
 If neither is registered, you can drive the REST API directly — but read the raw-API warning below first, because it has its own field-wiping bug.
 
@@ -59,7 +59,17 @@ secret-tool lookup service vikunja-mcp
 - `title`, `done`, and `description` survive, so this is *not* a uniform full-replace — `priority` specifically is lost.
 - Always re-send `priority` (and any other numeric field you care about) on a raw v1 update, then read the response back and confirm it.
 
-By contrast, `mcp__vikunja__tasks_update` with only `description` **preserves** `priority` — tested side by side on the same task. It also short-circuits no-op writes, returning `{"ok":true,"unchanged":true}` without touching the task. Prefer that client when it is available.
+### `mcp__vikunja__tasks_update` is not a safe partial update either
+
+**Verified 2026-12-24** on task #1805: `mcp__vikunja__tasks_update` with **only `percentDone`** set `description` to `""` and reset `priority` from 3 to `0`. The response was the full task object, which already showed the wiped fields.
+
+An earlier note (2026-12-05) said this client "preserves `priority`" on a `description`-only update and short-circuits no-op writes with `{"ok":true,"unchanged":true}`. That test only covered a `description`-only update. It does not hold for other fields, and the 2026-12-24 server did not return that response shape. Treat every `tasks_update` as a possible full replace:
+
+1. `tasks_get` the task first.
+2. Send the change **together with** the current `description` and `priority` (and any other field that is set, e.g. dates or `percentDone`).
+3. `tasks_get` it again and confirm nothing was lost. If something was, re-send it straight away.
+
+`task_comments_add` only adds a comment and leaves the task's fields alone. Prefer it for progress notes, and keep field updates rare.
 
 ### democratize-technology/vikunja-mcp quirks
 
