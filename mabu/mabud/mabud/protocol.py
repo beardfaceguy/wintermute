@@ -42,7 +42,14 @@ class Position:
     units: dict[Motor, float]
 
 
-Frame = Heartbeat | PowerOnEcho | Position
+@dataclass(frozen=True)
+class Move:
+    """A move command. Only the simulated board receives these."""
+
+    wire: dict[Motor, int]
+
+
+Frame = Heartbeat | PowerOnEcho | Position | Move
 
 
 def _checksum(data: bytes) -> bytes:
@@ -66,6 +73,11 @@ def to_wire(units: float) -> int:
     return max(0, min(255, math.floor(units * 255 / 100 + 0.5)))
 
 
+def encode_position(units: Mapping[Motor, float]) -> bytes:
+    """Build the report that the board sends. Only the simulated board uses this."""
+    return encode_frame(b"\x01\x00" + bytes(to_wire(units[motor]) for motor in Motor))
+
+
 def encode_move(units: Mapping[Motor, float]) -> bytes:
     if not units:
         raise ValueError("a move needs at least one motor")
@@ -87,6 +99,10 @@ def _decode(payload: bytes) -> Frame | None:
         return Position(
             {motor: byte * 100 / 255 for motor, byte in zip(Motor, payload[2:], strict=True)}
         )
+    if len(payload) > 3 and payload[0] == 0x01 and payload[2] == 0x01:
+        motors = [motor for motor in Motor if motor & payload[1]]
+        if len(motors) == len(payload) - 3:
+            return Move(dict(zip(motors, payload[3:], strict=True)))
     return None
 
 
