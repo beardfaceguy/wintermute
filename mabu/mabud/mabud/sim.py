@@ -33,6 +33,7 @@ class SimBoard:
         self.deaf = False  # ignores moves, still sends heartbeats
         self.mute = False  # sends nothing
         self.absent = False  # the port does not open
+        self.report_on_wake = False  # also sends a position after each power-on echo
 
         self._wakes_needed = wakes_needed
         self._commanded = dict(self.positions)
@@ -55,6 +56,8 @@ class SimBoard:
             if isinstance(frame, PowerOnEcho):  # the echo is the same frame
                 self.power_ons += 1
                 self._send(POWER_ON)
+                if self.report_on_wake:
+                    self._send(encode_position(self.positions))
             elif isinstance(frame, Move) and self.power_ons >= self._wakes_needed:
                 if not self.deaf:
                     self.moves.append(frame.wire)
