@@ -33,7 +33,10 @@ describe('connectToChatWS', () => {
       onclose: null,
       close: vi.fn(),
     }
-    vi.stubGlobal('WebSocket', vi.fn(() => mockSocket))
+    // The code calls `new WebSocket()`, and an arrow function cannot be a constructor.
+    vi.stubGlobal('WebSocket', vi.fn(function () {
+      return mockSocket
+    }))
   })
 
   it('returns a WebSocket instance', () => {
