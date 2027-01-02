@@ -74,3 +74,80 @@ def test_starts_from_the_reported_position():
 def test_rejects_values_that_are_not_numbers():
     with pytest.raises(ValueError):
         Rig().driver.set_pose({Motor.NECK_LIFT: float("nan")})
+
+
+def test_held_motor_relaxes_and_others_continue():
+    rig = Rig()
+    rig.run(3)
+    rig.board.stuck = {Motor.NECK_TURN}
+    rig.driver.set_pose({Motor.NECK_TURN: 1, Motor.NECK_LIFT: 1})
+    rig.run(3)
+    assert rig.driver.held == {Motor.NECK_TURN}
+    assert rig.board.moves[-1][Motor.NECK_TURN] == 128  # where it really is
+    assert rig.board.positions[Motor.NECK_LIFT] == pytest.approx(70, abs=0.3)
+    assert rig.driver.state is State.READY
+
+
+def test_released_motor_works_again():
+    rig = Rig()
+    rig.run(3)
+    rig.board.stuck = {Motor.NECK_TURN}
+    rig.driver.set_pose({Motor.NECK_TURN: 1})
+    rig.run(3)
+    rig.board.stuck = set()
+    rig.run(13)
+    assert rig.driver.held == frozenset()
+    assert rig.board.positions[Motor.NECK_TURN] == pytest.approx(30, abs=0.3)
+
+
+def test_motor_held_three_times_stays_held():
+    rig = Rig()
+    rig.run(3)
+    rig.board.stuck = {Motor.NECK_TURN}
+    rig.driver.set_pose({Motor.NECK_TURN: 1})
+    rig.run(45)
+    rig.board.stuck = set()
+    rig.run(60)
+    assert rig.driver.held == {Motor.NECK_TURN}
+
+
+@pytest.mark.parametrize("fault", ["deaf", "mute"])
+def test_lost_board_stops_sending_then_recovers(fault):
+    rig = Rig()
+    rig.run(3)
+    setattr(rig.board, fault, True)
+    rig.driver.set_pose({Motor.NECK_TURN: 1})
+    rig.run(5)
+    assert rig.driver.state is State.LOST
+    assert rig.driver.fault == "Head motors stopped responding"
+    sent = len(rig.board.moves)
+    rig.run(2)
+    assert len(rig.board.moves) == sent and rig.board.closed
+    setattr(rig.board, fault, False)
+    rig.run(20)
+    assert rig.driver.state is State.READY and rig.driver.fault is None
+    assert rig.board.positions[Motor.NECK_TURN] == pytest.approx(30, abs=0.3)
+
+
+def test_gives_up_after_three_recoveries():
+    rig = Rig()
+    rig.board.absent = True
+    rig.run(120)
+    assert rig.driver.state is State.FAILED and rig.board.opens == 4
+
+
+def test_pause_while_moving_is_not_a_fault():
+    rig = Rig()
+    rig.run(3)
+    rig.driver.set_pose({Motor.NECK_TURN: 1})
+    rig.run(0.2)
+    rig.now += 30
+    rig.run(5)
+    assert rig.driver.state is State.READY and rig.driver.held == frozenset()
+    assert rig.board.opens == 1
+
+
+def test_still_head_is_not_a_fault():
+    rig = Rig()
+    rig.run(300)
+    assert rig.driver.state is State.READY and rig.board.opens == 1
